@@ -148,6 +148,7 @@ fun main(args: Array<String>) {
                 applyNativeDesktopWindowChrome(window)
                 installLinuxExtendedMouseButtons()
                 installWindowsTouchScroll()
+                installMacosAdaptiveWheelScroll()
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
                 fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
@@ -216,6 +217,7 @@ fun main(args: Array<String>) {
                     modifier = Modifier
                         .fillMaxSize()
                         .platformTouchScroll()
+                        .macosAdaptiveWheelScroll(window = window)
                         .macosTitleBarDoubleClick(window = window, windowState = windowState),
                 ) {
                     ProvideDesktopWindowInsets(
