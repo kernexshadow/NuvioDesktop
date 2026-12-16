@@ -1,0 +1,82 @@
+name: Experimental macOS arm64 Wheel Build
+
+on:
+  push:
+    branches:
+      - exp/macos-adaptive-wheel
+
+jobs:
+  macos_arm64:
+    name: macOS arm64 (unsigned experimental)
+    if: github.repository == 'kernexshadow/NuvioDesktop'
+    runs-on: macos-26
+    env:
+      MACOS_ARCH: arm64
+      LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
+      NUVIO_MACOS_NOTARY_KEYCHAIN_PROFILE: ''
+      NUVIO_MACOS_SIGNING_IDENTITY: ''
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Fetch macOS arm64 libmpv runtime via Git LFS
+        run: |
+          git lfs pull https://github.com/NuvioMedia/NuvioDesktop.git \
+            --include="composeApp/src/desktopMain/native/macos/runtime/${MACOS_ARCH}/**" \
+            --exclude=""
+
+      - name: Check bundled macOS player
+        run: python3 scripts/check-macos-libmpv.py "composeApp/src/desktopMain/native/macos/runtime/${MACOS_ARCH}"
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure desktop runtime from secret
+        run: |
+          if [[ -z "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            echo "Missing NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 secret." >&2
+            exit 1
+          fi
+          printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          for property_name in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET MDBLIST_CLIENT_ID TMDB_API_KEY; do
+            if ! grep -Eq "^${property_name}=.+" local.properties; then
+              echo "Missing required desktop property: ${property_name}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build unsigned macOS arm64 DMG
+        run: |
+          ./gradlew \
+            :composeApp:packageReleaseDmg \
+            "-Pnuvio.macos.arch=${MACOS_ARCH}" \
+            -Pcompose.desktop.packaging.checkJdkVendor=false \
+            --no-configuration-cache \
+            --no-daemon \
+            --stacktrace
+
+      - name: Verify DMG
+        run: |
+          set -euo pipefail
+          ls -lh composeApp/build/compose/release-dmgs/
+          dmg_path="$(ls composeApp/build/compose/release-dmgs/Nuvio-macOS-${MACOS_ARCH}-*.dmg | head -n 1)"
+          if [[ ! -f "${dmg_path}" ]]; then
+            echo "Expected DMG was not produced." >&2
+            exit 1
+          fi
+          shasum -a 256 "${dmg_path}"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-desktop-exp-macos-wheel-arm64-cloud
+          path: composeApp/build/compose/release-dmgs/Nuvio-macOS-arm64-*.dmg
+          if-no-files-found: error
+          retention-days: 14
