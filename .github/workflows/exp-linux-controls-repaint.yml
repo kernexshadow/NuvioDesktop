@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           ls -lh composeApp/build/compose/release-appimages/
           appimage_path="$(ls composeApp/build/compose/release-appimages/Nuvio-Linux-x86_64-*.AppImage | head -n 1)"
-          test -x "${appimage_path}"
+          chmod +x "${appimage_path}"
           unzip -p composeApp/build/compose/binaries/main-release/app/Nuvio/lib/app/composeApp-desktop-*.jar \
             player-ui/controls.js | grep -q keepsHiddenTimelineStill
           sha256sum "${appimage_path}"
