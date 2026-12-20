@@ -1,0 +1,86 @@
+name: Experimental Linux AppImage (controls repaint, #1423)
+
+on:
+  push:
+    branches:
+      - exp/linux-controls-repaint-hidden
+
+jobs:
+  linux_appimage:
+    name: Linux x64 AppImage (experimental test build)
+    if: github.repository == 'kernexshadow/NuvioDesktop'
+    runs-on: ubuntu-latest
+    env:
+      LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
+      APPIMAGE_TOOL_VERSION: 1.9.1
+      APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Install Linux AppImage build dependencies
+        run: bash ./scripts/linux/install-desktop-build-dependencies.sh zsync
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure desktop runtime from secret
+        run: |
+          if [[ -z "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            echo "Missing NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 secret." >&2
+            exit 1
+          fi
+          printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_(STORE_FILE|STORE_PASSWORD|KEY_ALIAS|KEY_PASSWORD)|NUVIO_MACOS_(SIGNING_IDENTITY|NOTARY_APPLE_ID|NOTARY_TEAM_ID|NOTARY_PASSWORD|NOTARY_KEYCHAIN_PROFILE|NOTARY_KEYCHAIN_PATH))[[:space:]]*=/d' local.properties
+          for property_name in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET MDBLIST_CLIENT_ID; do
+            if ! grep -Eq "^${property_name}=.+" local.properties; then
+              echo "Missing required desktop property: ${property_name}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build Linux AppImage
+        run: |
+          set -euo pipefail
+          appimagetool_path="${RUNNER_TEMP}/appimagetool-x86_64.AppImage"
+          curl -fsSL -o "${appimagetool_path}" \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGE_TOOL_VERSION}/appimagetool-x86_64.AppImage"
+          actual_sha256="$(sha256sum "${appimagetool_path}" | awk '{print $1}')"
+          if [[ "${actual_sha256}" != "${APPIMAGETOOL_SHA256}" ]]; then
+            echo "appimagetool checksum mismatch." >&2
+            exit 1
+          fi
+          chmod +x "${appimagetool_path}"
+          export APPIMAGETOOL="${appimagetool_path}"
+          export APPIMAGE_WEBSITE_URL="https://github.com/NuvioMedia/NuvioDesktop"
+          ./gradlew \
+            :composeApp:packageReleaseAppImage \
+            -Pcompose.desktop.packaging.checkJdkVendor=false \
+            --no-configuration-cache \
+            --no-daemon \
+            --stacktrace
+
+      - name: Verify AppImage
+        run: |
+          set -euo pipefail
+          ls -lh composeApp/build/compose/release-appimages/
+          appimage_path="$(ls composeApp/build/compose/release-appimages/Nuvio-Linux-x86_64-*.AppImage | head -n 1)"
+          test -x "${appimage_path}"
+          unzip -p composeApp/build/compose/binaries/main-release/app/Nuvio/lib/app/composeApp-desktop-*.jar \
+            player-ui/controls.js | grep -q keepsHiddenTimelineStill
+          sha256sum "${appimage_path}"
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-desktop-exp-linux-controls-repaint-appimage
+          path: composeApp/build/compose/release-appimages/Nuvio-Linux-x86_64-*.AppImage
+          if-no-files-found: error
+          retention-days: 14
