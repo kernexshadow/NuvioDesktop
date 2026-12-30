@@ -1,0 +1,78 @@
+name: Test macOS controls with half emojis
+
+on:
+  push:
+    branches:
+      - test/macos-controls-emoji
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: ${{ matrix.arch }} on ${{ matrix.runner }}
+    if: github.repository == 'kernexshadow/NuvioDesktop'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    env:
+      MACOS_ARCH: ${{ matrix.arch }}
+      BASE_COMMIT: 56d73f7df
+      BRIDGE: composeApp/src/desktopMain/native/macos/player_bridge.mm
+      CONTROLLER: composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/desktop/NativePlayerController.kt
+      PARTY: composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimePartyControls.kt
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Fetch macOS runtime
+        run: |
+          git lfs pull https://github.com/NuvioMedia/NuvioDesktop.git \
+            --include="composeApp/src/desktopMain/native/macos/runtime/${MACOS_ARCH}/**" --exclude=""
+          touch local.properties
+          cat > "${RUNNER_TEMP}/probe.sh" <<'SH'
+          set -uo pipefail
+          # usage: probe.sh <expect broken: true|false> <log>
+          export EXPECT_BROKEN="$1"
+          ./gradlew :composeApp:buildMacosPlayerBridge :composeApp:prepareMacosPlayerRuntime \
+            :composeApp:desktopTest --rerun --tests '*MacControlsEmojiProbeTest*' ${TESTS:-} \
+            "-Pnuvio.macos.arch=${MACOS_ARCH}" --no-configuration-cache --no-daemon --console=plain > "$2" 2>&1
+          status=$?
+          grep -E "PROBE_|controls eval failed|PASSED|FAILED|BUILD|^e: |error:|Assertion|Exception" "$2" | sort -u | head -60
+          # The probe must really have run: three results, not three silent skips.
+          [[ "$(grep -c 'PROBE_RESULT' "$2")" -ge 3 ]] || { tail -80 "$2"; exit 1; }
+          exit "${status}"
+          SH
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      - name: 1. Dev - half emojis break the controls
+        run: |
+          git checkout "${BASE_COMMIT}" -- "${BRIDGE}" "${CONTROLLER}" "${PARTY}"
+          # Uses functions that only exist with the fix.
+          mv composeApp/src/desktopTest/kotlin/com/nuvio/app/features/player/desktop/ControlsJsonTextTest.kt "${RUNNER_TEMP}/"
+          bash "${RUNNER_TEMP}/probe.sh" true "${RUNNER_TEMP}/dev.log"
+      - name: 2. Dev with only the new macOS log line - the error is reported
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout HEAD -- "${BRIDGE}"
+          bash "${RUNNER_TEMP}/probe.sh" true "${RUNNER_TEMP}/log.log"
+          grep "controls eval failed" "${RUNNER_TEMP}/log.log"
+      - name: 3. With the fix - the controls get the state
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout HEAD -- composeApp
+          TESTS="--tests *ControlsJsonTextTest*" bash "${RUNNER_TEMP}/probe.sh" false "${RUNNER_TEMP}/fix.log"
+          if grep "controls eval failed" "${RUNNER_TEMP}/fix.log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.arch }}
+          path: ${{ runner.temp }}/*.log

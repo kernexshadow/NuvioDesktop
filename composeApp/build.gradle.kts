@@ -1216,6 +1216,11 @@ tasks.withType<JavaExec>().matching { it.name == "desktopRun" }.configureEach {
 tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
     javaLauncher.set(desktopLauncher)
     jvmArgs("--add-opens=java.desktop/java.awt.event=ALL-UNNAMED")
+    jvmArgs("--add-opens=java.desktop/java.awt=ALL-UNNAMED")
+    jvmArgs("--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED")
+    jvmArgs("--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED")
+    systemProperty("java.awt.headless", "false")
+    testLogging { showStandardStreams = true }
     doFirst {
         val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
         systemProperty("user.home", profile.absolutePath)
