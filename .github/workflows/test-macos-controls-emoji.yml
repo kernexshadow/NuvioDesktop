@@ -39,11 +39,14 @@ jobs:
           set -uo pipefail
           # usage: probe.sh <expect broken: true|false> <log>
           export EXPECT_BROKEN="$1"
+          # Virtual machines have no OpenGL for mpv. Go on without video: only the controls are tested.
+          sed -i '' 's/if (!\[_videoView createMpvRenderContext:_mpv error:&renderError\]) {/if (![_videoView createMpvRenderContext:_mpv error:\&renderError] \&\& false) {/' "${BRIDGE}"
+          grep -q 'renderError\] && false' "${BRIDGE}" || { echo "bridge not patched"; exit 1; }
           ./gradlew :composeApp:buildMacosPlayerBridge :composeApp:prepareMacosPlayerRuntime \
             :composeApp:desktopTest --rerun --tests '*MacControlsEmojiProbeTest*' ${TESTS:-} \
             "-Pnuvio.macos.arch=${MACOS_ARCH}" --no-configuration-cache --no-daemon --console=plain > "$2" 2>&1
           status=$?
-          grep -E "PROBE_|controls eval failed|PASSED|FAILED|BUILD|^e: |error:|Assertion|Exception" "$2" | sort -u | head -60
+          grep -E "PROBE_|controls eval failed|PASSED|FAILED|BUILD|^e: |error:|Assertion|Exception" "$2" | grep -v "^w:" | sort -u | head -60
           # The probe must really have run: three results, not three silent skips.
           [[ "$(grep -c 'PROBE_RESULT' "$2")" -ge 3 ]] || { tail -80 "$2"; exit 1; }
           exit "${status}"
