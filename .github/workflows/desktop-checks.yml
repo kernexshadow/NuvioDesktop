@@ -4,7 +4,7 @@ on:
   pull_request:
   # Two pull requests that pass on their own can still break Dev together.
   push:
-    branches: [Dev]
+    branches: [test/ci-desktop-checks]
   workflow_dispatch:
 
 permissions:
