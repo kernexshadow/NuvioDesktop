@@ -1,0 +1,97 @@
+name: Desktop Checks
+
+on:
+  pull_request:
+  # Two pull requests that pass on their own can still break Dev together.
+  push:
+    branches: [Dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Build and test (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Install Linux build dependencies
+        run: bash ./scripts/linux/install-desktop-build-dependencies.sh
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The build only needs the file to exist. Without service keys the app has no accounts.
+      - name: Create local.properties
+        run: touch local.properties
+
+      - name: Run desktop tests
+        run: xvfb-run -a ./gradlew :composeApp:desktopTest --continue --stacktrace
+
+      - name: Run player controls tests
+        if: ${{ !cancelled() }}
+        env:
+          NODE_PATH: ${{ runner.temp }}/player-ui/node_modules
+          PLAYER_EXECUTABLE: /usr/bin/google-chrome
+        run: |
+          npm install --no-save --ignore-scripts --prefix "${RUNNER_TEMP}/player-ui" playwright-core@1.56.1
+          node --test composeApp/src/desktopTest/player-ui/controls.test.cjs
+
+      - name: Upload test report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-report
+          path: composeApp/build/reports/tests/desktopTest
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows:
+    name: Build (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      WEBVIEW2_VERSION: 1.0.4078.44
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 -Version $env:WEBVIEW2_VERSION -OutputDirectory "$env:RUNNER_TEMP\nuget"
+          "WEBVIEW2_ROOT=$env:RUNNER_TEMP\nuget\Microsoft.Web.WebView2.$env:WEBVIEW2_VERSION" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Create local.properties
+        shell: pwsh
+        run: New-Item local.properties -ItemType File
+
+      # Compiles the Windows sources and the native player bridge, which the Linux job does not see.
+      - name: Build desktop classes and player bridge
+        shell: pwsh
+        run: .\gradlew.bat :composeApp:desktopMainClasses "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" --stacktrace
