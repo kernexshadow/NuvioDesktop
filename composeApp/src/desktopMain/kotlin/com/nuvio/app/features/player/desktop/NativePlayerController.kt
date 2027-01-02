@@ -45,7 +45,6 @@ import java.awt.event.WindowEvent
 import java.util.concurrent.CountDownLatch
 import javax.swing.SwingUtilities
 import kotlin.concurrent.Volatile
-import kotlin.math.roundToInt
 
 internal typealias NativePlayerCreate = (
     Long,
@@ -1404,9 +1403,7 @@ private fun Color.toMpvColorString(): String {
 private fun SubtitleStyleState.toMpvSubtitlePosition(): Int =
     (100 - (bottomOffset / 2)).coerceIn(0, 150)
 
-private const val OUTLINED_SHADOW_OPACITY_SCALE = 0.47f
-
-private data class MpvSubtitleShadow(
+internal data class MpvSubtitleShadow(
     val color: String,
     val offset: Float,
     val blur: Float,
@@ -1414,7 +1411,7 @@ private data class MpvSubtitleShadow(
     val outlineSize: Float,
 )
 
-private fun SubtitleStyleState.toMpvSubtitleShadow(): MpvSubtitleShadow {
+internal fun SubtitleStyleState.toMpvSubtitleShadow(): MpvSubtitleShadow {
     val outlineSize = if (outlineEnabled) outlineWidth.toFloat() else 0f
     val outlineColor = outlineColor.toMpvColorString()
     if (!appearance.shadowEnabled) {
@@ -1426,16 +1423,16 @@ private fun SubtitleStyleState.toMpvSubtitleShadow(): MpvSubtitleShadow {
             outlineSize = outlineSize,
         )
     }
-    val softened = backgroundColor.alpha == 0f
-    val needsGlyphGuard = softened && outlineSize == 0f
-    val opacityScale = if (softened && !needsGlyphGuard) OUTLINED_SHADOW_OPACITY_SCALE else 1f
-    val shadowAlpha = (appearance.shadowOpacity * 255 / 100 * opacityScale).roundToInt().coerceIn(0, 255)
+    // sub-blur softens the outline together with the shadow, so the shadow is only softened when
+    // there is no outline. A thin transparent outline then keeps libass from blurring the text.
+    val softened = backgroundColor.alpha == 0f && outlineSize == 0f
+    val shadowAlpha = (appearance.shadowOpacity * 255 / 100).coerceIn(0, 255)
     return MpvSubtitleShadow(
         color = "#" + shadowAlpha.toHexByte() + "000000",
         offset = appearance.shadowSize.toFloat(),
         blur = if (softened) (appearance.shadowSize * 0.5f + 1f).coerceIn(1.5f, 4f) else 0f,
-        outlineColor = if (needsGlyphGuard) "#00000000" else outlineColor,
-        outlineSize = if (needsGlyphGuard) 1f else outlineSize,
+        outlineColor = if (softened) "#00000000" else outlineColor,
+        outlineSize = if (softened) 1f else outlineSize,
     )
 }
 

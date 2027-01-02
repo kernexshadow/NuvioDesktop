@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.supportsSubtitleBackgroundRoundness
 
 private const val TOP_SUBTITLE_INSET_FRACTION = 0.08f
 private const val SIDE_SUBTITLE_INSET_FRACTION = 0.05f
@@ -136,7 +137,8 @@ internal fun StyledSubtitleText(
         val lineLeft = (0 until layout.lineCount).minOfOrNull { layout.getLineLeft(it) } ?: 0f
         val lineRight = (0 until layout.lineCount).maxOfOrNull { layout.getLineRight(it) } ?: 0f
         val textHeight = with(density) { (layout.size.height + paddingY * 2).toDp() }
-        val radius = with(density) { (style.appearance.backgroundRadius.dp * scale).toPx() }
+        val backgroundRadius = if (supportsSubtitleBackgroundRoundness) style.appearance.backgroundRadius else 0
+        val radius = with(density) { (backgroundRadius.dp * scale).toPx() }
         val outline = with(density) { (style.outlineWidth.dp * scale).toPx() } / 2f
         val shadowSize = with(density) { (style.appearance.shadowSize.dp * scale).toPx() }
         Canvas(
